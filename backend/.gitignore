@@ -8,12 +8,23 @@ Thumbs.db
 # Python run from the repository root
 __pycache__/
 *.py[cod]
+.venv/
+venv/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 
 # Secret material that must never be committed
 .env
+.env.*
+!.env.example
 *.pem
 *.key
+
+# Local artifacts
+*.log
 
 # Local Chroma database (regenerate with ingestion/load_qa.py)
 data/chroma/
