@@ -50,6 +50,23 @@ def test_search_returns_empty_when_collection_is_empty(
 
 @patch("service.retriever.chromadb.PersistentClient")
 @patch("service.retriever.SentenceTransformerEmbeddingFunction")
+def test_search_returns_empty_for_blank_query(
+    mock_embedding,
+    mock_client,
+):
+    collection = MagicMock()
+    collection.count.return_value = 5
+
+    mock_client.return_value.get_or_create_collection.return_value = collection
+
+    service = RetrieverService()
+
+    assert service.search("   ") == []
+    collection.query.assert_not_called()
+
+
+@patch("service.retriever.chromadb.PersistentClient")
+@patch("service.retriever.SentenceTransformerEmbeddingFunction")
 def test_add_documents_upserts_in_batches(
     mock_embedding,
     mock_client,

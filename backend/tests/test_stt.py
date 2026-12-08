@@ -26,6 +26,7 @@ def test_transcribe_returns_text_and_language():
     service.model.transcribe.assert_called_once_with(
         "sample.wav",
         beam_size=5,
+        multilingual=True,
     )
 
 

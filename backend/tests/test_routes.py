@@ -152,6 +152,17 @@ def test_answer_rejects_whitespace_question():
     assert response.status_code == 422
 
 
+def test_answer_rejects_overlong_question():
+    with _patched_pipeline():
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/answer",
+                json={"question": "a" * 2001},
+            )
+
+    assert response.status_code == 422
+
+
 def test_stt_rejects_non_audio_file():
     with _patched_pipeline():
         with TestClient(app) as client:
@@ -210,3 +221,60 @@ def test_stt_rejects_oversized_audio_file():
     assert response.json()["detail"] == (
         "Audio file is too large. Maximum size is 10 MB."
     )
+
+
+def test_answer_returns_text_when_tts_fails():
+    fake_retriever = MagicMock()
+    fake_retriever.search.return_value = [
+        {
+            "document": "Where is the podcast room?",
+            "metadata": {"answer": "The podcast room is on Floor 1."},
+            "distance": 0.2,
+        }
+    ]
+
+    fake_llm = MagicMock()
+    fake_llm.generate_answer.return_value = AssistantResponse(
+        confidence="confident",
+        text_answer="The podcast room is on Floor 1.",
+        text_tts="The podcast room is on floor one.",
+    )
+
+    def _boom(_text: str):
+        raise RuntimeError("tts exploded")
+
+    with _patched_pipeline(fake_retriever, fake_llm, _boom):
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/answer",
+                json={"question": "Where is the podcast room?"},
+            )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["confidence"] == "confident"
+    assert data["text_answer"] == "The podcast room is on Floor 1."
+    assert data["duration"] == 0.0
+    assert data["audio_base64"] == ""
+
+
+def test_lifespan_cleans_up_services():
+    fake_retriever = MagicMock()
+    fake_llm = MagicMock()
+    fake_llm.client = MagicMock()
+
+    with (
+        patch("service.main.stt_service") as mock_stt,
+        patch("service.main.tts_service") as mock_tts,
+        patch("service.main.RetrieverService", return_value=fake_retriever),
+        patch("service.main.LLMService", return_value=fake_llm),
+    ):
+        with TestClient(app):
+            pass
+
+        assert mock_stt.model is None
+        assert mock_tts.tts is None
+        assert mock_tts.voice_style is None
+        assert fake_llm.client is None
+        assert fake_retriever.client is None
+        assert fake_retriever.collection is None

@@ -51,3 +51,28 @@ def test_synthesize_returns_wav_bytes_and_duration(mock_tts):
 
     assert audio_bytes == b"fake-wav-data"
     assert duration == 1.75
+
+
+@patch("service.tts.TTS")
+def test_synthesize_sums_multi_chunk_durations(mock_tts):
+    mock_engine = MagicMock()
+    mock_tts.return_value = mock_engine
+    mock_engine.get_voice_style.return_value = MagicMock()
+
+    mock_engine.synthesize.return_value = (
+        np.zeros((1, 1, 100), dtype=np.float32),
+        np.array([0.5, 1.25]),
+    )
+
+    def fake_save_audio(wav, output_path):
+        with open(output_path, "wb") as audio_file:
+            audio_file.write(b"fake-wav-data")
+
+    mock_engine.save_audio.side_effect = fake_save_audio
+
+    service = TTSService()
+    service.load_model()
+
+    _, duration = service.synthesize("Halo.")
+
+    assert duration == pytest.approx(1.75)

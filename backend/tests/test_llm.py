@@ -1,8 +1,6 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from service.llm import AssistantResponse, LLMService
 
 
@@ -39,9 +37,12 @@ def test_generate_answer_uses_structured_output(mock_client):
 
 
 @patch("service.llm.genai.Client")
-def test_generate_answer_rejects_invalid_response(mock_client):
+def test_generate_answer_returns_unsure_on_invalid_response(mock_client):
     client = MagicMock()
-    client.models.generate_content.return_value.parsed = None
+    response = MagicMock()
+    response.parsed = None
+    response.candidates = []
+    client.models.generate_content.return_value = response
     mock_client.return_value = client
 
     with patch(
@@ -52,12 +53,11 @@ def test_generate_answer_rejects_invalid_response(mock_client):
         ),
     ):
         service = LLMService()
+        answer = service.generate_answer(
+            "Where is the library?",
+            "The library is on the first floor.",
+        )
 
-        with pytest.raises(
-            RuntimeError,
-            match="invalid structured response",
-        ):
-            service.generate_answer(
-                "Where is the library?",
-                "The library is on the first floor.",
-            )
+    assert isinstance(answer, AssistantResponse)
+    assert answer.confidence == "unsure"
+    assert "belum bisa menjawab" in answer.text_answer
