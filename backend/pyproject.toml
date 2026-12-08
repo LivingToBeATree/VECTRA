@@ -2,7 +2,7 @@
 name = "vectra-backend"
 version = "0.1.0"
 description = "VECTRA backend"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 
 [tool.ruff]
 line-length = 88
