@@ -2,6 +2,8 @@ import base64
 import logging
 import os
 import tempfile
+from contextlib import suppress
+from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from starlette.concurrency import run_in_threadpool
@@ -42,7 +44,7 @@ def format_context(results: list[dict]) -> str:
 @router.post("/api/stt", response_model=STTResponse)
 async def speech_to_text(
     request: Request,
-    audio: UploadFile = File(...)
+    audio: Annotated[UploadFile, File()],
 ):
     stt_service = request.app.state.stt_service
 
@@ -96,7 +98,8 @@ async def speech_to_text(
         ) from exc
 
     finally:
-        os.remove(temp_path)
+        with suppress(OSError):
+            os.remove(temp_path)
 
 
 @router.post("/api/answer", response_model=AnswerResponse)
@@ -150,16 +153,14 @@ async def generate_answer(
             tts.synthesize,
             assistant_response.text_tts,
         )
+        audio_base64 = base64.b64encode(audio_bytes).decode("utf-8")
 
-    except Exception as exc:
-        logger.exception("TTS synthesis failed")
-        raise HTTPException(
-            status_code=500,
-            detail="Text-to-speech synthesis failed.",
-        ) from exc
-
-    # Encode the audio bytes to base64 for JSON serialization.
-    audio_base64 = base64.b64encode(audio_bytes).decode("utf-8")
+    except Exception:
+        # Preserve the text answer even if speech synthesis fails; the client
+        # can still display the response.
+        logger.exception("TTS synthesis failed; returning text-only answer")
+        duration = 0.0
+        audio_base64 = ""
 
     return AnswerResponse(
         confidence=assistant_response.confidence,
