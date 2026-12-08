@@ -18,7 +18,11 @@ class STTService:
         if self.model is None:
             raise RuntimeError("STT model has not been loaded")
 
-        segments, info = self.model.transcribe(audio_path, beam_size=5)
+        segments, info = self.model.transcribe(
+            audio_path,
+            beam_size=5,
+            multilingual=True,
+        )
 
         text = " ".join(segment.text.strip() for segment in segments)
 
