@@ -17,8 +17,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
+# Keep the serving image CPU-only by default. A query embeds one short string,
+# so CUDA wheels would add gigabytes for no practical benefit. Override with
+# `--build-arg CUDA_TAG=cu126` only if you intentionally need a CUDA build.
+ARG CUDA_TAG=cpu
+
 COPY requirements.txt ./
-RUN pip install --upgrade pip && pip install -r requirements.txt
+RUN pip install --upgrade pip \
+    && pip install --no-cache-dir torch \
+        --index-url https://download.pytorch.org/whl/${CUDA_TAG} \
+    && pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
