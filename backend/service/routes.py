@@ -1,0 +1,169 @@
+import base64
+import logging
+import os
+import tempfile
+
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
+
+from common.config import settings
+from service.llm import AssistantResponse
+from service.schemas import (
+    AnswerRequest,
+    AnswerResponse,
+    STTResponse,
+)
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+
+UNSURE_ANSWER = (
+    "Maaf, saya tidak menemukan informasi yang cukup tentang hal itu "
+    "di perpustakaan."
+)
+
+
+def format_context(results: list[dict]) -> str:
+    parts = []
+
+    for result in results:
+        metadata = result.get("metadata") or {}
+
+        if "answer" in metadata:
+            parts.append(
+                f"Q: {result['document']}\nA: {metadata['answer']}"
+            )
+        else:
+            parts.append(result["document"])
+
+    return "\n\n".join(parts)
+
+
+@router.post("/api/stt", response_model=STTResponse)
+async def speech_to_text(
+    request: Request,
+    audio: UploadFile = File(...)
+):
+    stt_service = request.app.state.stt_service
+
+    suffix = os.path.splitext(audio.filename or "")[1] or ".wav"
+
+    if not audio.content_type or not audio.content_type.startswith("audio/"):
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported file type. Please upload an audio file.",
+        )
+
+    audio_bytes = bytearray()
+
+    while chunk := await audio.read(settings.MAX_CHUNK_SIZE):
+        audio_bytes.extend(chunk)
+
+        if len(audio_bytes) > settings.MAX_AUDIO_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"Audio file is too large. Maximum size is "
+                    f"{settings.MAX_AUDIO_SIZE / (1024 * 1024):.0f} MB."
+                ),
+            )
+
+    if not audio_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded audio file is empty.",
+        )
+
+    with tempfile.NamedTemporaryFile(
+        suffix=suffix,
+        delete=False,
+    ) as temp_audio:
+        temp_audio.write(audio_bytes)
+        temp_path = temp_audio.name
+
+    try:
+        text, language = await run_in_threadpool(
+            stt_service.transcribe,
+            temp_path,
+        )
+        return STTResponse(language=language, text=text)
+
+    except Exception as exc:
+        logger.exception("STT transcription failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Speech transcription failed.",
+        ) from exc
+
+    finally:
+        os.remove(temp_path)
+
+
+@router.post("/api/answer", response_model=AnswerResponse)
+async def generate_answer(
+    payload: AnswerRequest,
+    request: Request,
+):
+    retriever = request.app.state.retriever_service
+    llm = request.app.state.llm_service
+    tts = request.app.state.tts_service
+
+    try:
+        results = await run_in_threadpool(
+            retriever.search,
+            payload.question,
+        )
+
+    except Exception as exc:
+        logger.exception("Document retrieval failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Document retrieval failed.",
+        ) from exc
+
+    if not results:
+        assistant_response = AssistantResponse(
+            confidence="unsure",
+            text_answer=UNSURE_ANSWER,
+            text_tts=UNSURE_ANSWER,
+        )
+    else:
+        context = format_context(results)
+
+        try:
+            assistant_response = await run_in_threadpool(
+                llm.generate_answer,
+                payload.question,
+                context,
+            )
+
+        except Exception as exc:
+            logger.exception("Answer generation failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Answer generation failed.",
+            ) from exc
+
+    try:
+        # Synthesize the answer to audio.
+        audio_bytes, duration = await run_in_threadpool(
+            tts.synthesize,
+            assistant_response.text_tts,
+        )
+
+    except Exception as exc:
+        logger.exception("TTS synthesis failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Text-to-speech synthesis failed.",
+        ) from exc
+
+    # Encode the audio bytes to base64 for JSON serialization.
+    audio_base64 = base64.b64encode(audio_bytes).decode("utf-8")
+
+    return AnswerResponse(
+        confidence=assistant_response.confidence,
+        text_answer=assistant_response.text_answer,
+        duration=duration,
+        audio_base64=audio_base64,
+    )
