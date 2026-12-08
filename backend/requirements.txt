@@ -1,0 +1,9 @@
+python-dotenv
+fastapi
+uvicorn[standard]
+python-multipart
+faster-whisper
+supertonic
+chromadb
+sentence-transformers
+google-genai
