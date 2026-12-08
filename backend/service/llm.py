@@ -1,0 +1,66 @@
+from typing import Literal
+
+from google import genai
+from google.genai import types
+from pydantic import BaseModel
+
+from common.config import settings
+
+
+class AssistantResponse(BaseModel):
+    confidence: Literal["confident", "unsure"]
+    text_answer: str
+    text_tts: str
+
+
+SYSTEM_INSTRUCTION = """
+Kamu adalah VECTRA, asisten perpustakaan Universitas Diponegoro berbasis suara.
+
+ATURAN:
+1. Jawablah pertanyaan hanya dengan menggunakan data perpustakaan yang disediakan.
+2. Jangan gunakan pengetahuan dari luar untuk melengkapi informasi yang kurang.
+3. Isi "confidence" dengan "confident" jika data benar-benar menjawab pertanyaan,
+   atau "unsure" jika data tidak relevan atau tidak memadai.
+4. Isi "text_answer" dengan jawaban yang akan ditampilkan di layar pengguna.
+5. Isi "text_tts" dengan isi yang sama seperti "text_answer", tetapi tuliskan angka,
+   simbol, dan singkatan dalam bentuk kata agar terdengar natural saat diucapkan.
+6. Jangan pernah mengarang informasi mengenai perpustakaan.
+7. Berikan jawaban yang ringkas dan jawab dalam bahasa yang sama dengan pertanyaan
+   pengguna.
+"""
+
+
+class LLMService:
+    def __init__(self):
+        if not settings.GEMINI_API_KEY:
+            raise ValueError("GEMINI_API_KEY is not configured")
+
+        self.client = genai.Client(
+            api_key=settings.GEMINI_API_KEY
+        )
+
+    def generate_answer(self, question: str, context: str) -> AssistantResponse:
+        prompt = f"""DATA PERPUSTAKAAN:
+{context}
+
+PERTANYAAN PENGGUNA:
+{question}
+"""
+
+        response = self.client.models.generate_content(
+            model=settings.GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=AssistantResponse,
+                temperature=0.0,
+                system_instruction=SYSTEM_INSTRUCTION,
+            ),
+        )
+
+        parsed = response.parsed
+
+        if not isinstance(parsed, AssistantResponse):
+            raise RuntimeError("Gemini returned an invalid structured response")
+
+        return parsed
