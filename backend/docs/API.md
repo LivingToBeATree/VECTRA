@@ -78,7 +78,7 @@ Content-Type: `application/json`
 | confidence | String | `confident` or `unsure` |
 | text_answer | String | Generated answer for display |
 | duration | Number | Audio duration in seconds |
-| audio_base64 | String | Base64-encoded WAV audio |
+| audio_base64 | String | Base64-encoded WAV audio (empty string when TTS fails) |
 
 ### Confidence Types
 
@@ -87,7 +87,9 @@ Content-Type: `application/json`
   the retrieved data not to answer the question.
 
 Confidence is decided by Gemini through structured output. When retrieval
-returns no documents, the API returns `unsure` without calling the LLM.
+returns no documents, the API returns `unsure` without calling the LLM. When
+Gemini refuses or returns an invalid structured answer, the API falls back to an
+`unsure` text response.
 
 ## Implementation Notes
 
@@ -98,6 +100,10 @@ returns no documents, the API returns `unsure` without calling the LLM.
 - Retrieved context is built from `document` plus `metadata["answer"]` when the
   knowledge base stores question/answer pairs.
 - CORS is enabled for the origins in `CORS_ORIGINS`.
+- The endpoint is unauthenticated and calls Gemini; keep it on localhost or add
+  auth/rate limiting before exposing it publicly.
+- If TTS synthesis fails, the endpoint returns `text_answer` with
+  `audio_base64=""` and `duration=0.0` instead of dropping the answer.
 
 ## Loading the Knowledge Base
 
@@ -110,6 +116,26 @@ python -m ingestion.load_qa --csv data/qa.csv --reset
 
 The bundled `data/qa.csv` contains English question/answer pairs. Re-run with
 `--reset` whenever the CSV changes.
+
+## Docker
+
+From `backend/`:
+
+```powershell
+docker compose -f docker/docker-compose.yml up --build
+```
+
+Before the first run, create `backend/.env` (or `backend/.env.example` copy)
+and set `GEMINI_API_KEY`. The compose file mounts `backend/data/` so the Chroma
+DB persists across restarts, caches downloaded STT/TTS/embedding models in a
+named volume, and installs CPU-only Torch. The first startup downloads those
+models; the `/health` healthcheck allows a five-minute start period for it.
+
+To load QA data inside the container:
+
+```powershell
+docker compose -f docker/docker-compose.yml run --rm backend python -m ingestion.load_qa --csv data/qa.csv --reset
+```
 
 ## Configuration
 
@@ -128,7 +154,7 @@ configurable through the environment:
 | `STT_DEVICE` | `auto` | Faster-Whisper device |
 | `STT_COMPUTE_TYPE` | `int8` | Faster-Whisper compute type |
 | `TTS_VOICE` | `F1` | Supertonic voice |
-| `TTS_LANGUAGE` | `id` | Language passed to Supertonic |
+| `TTS_LANGUAGE` | `id` | Language passed to Supertonic; match the language of your answers (`en` for the bundled English corpus) |
 | `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L12-v2` | Sentence-transformer embedding model |
 | `CHROMA_PATH` | `data/chroma` | Persistent Chroma database directory, relative to the backend directory unless absolute |
 | `RETRIEVAL_TOP_K` | `5` | Maximum documents retrieved per query |
