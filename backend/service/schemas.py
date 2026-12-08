@@ -11,6 +11,7 @@ class STTResponse(BaseModel):
 class AnswerRequest(BaseModel):
     question: str = Field(
         min_length=1,
+        max_length=2000,
         validation_alias=AliasChoices("question", "text"),
     )
 
