@@ -1,3 +1,4 @@
+import logging
 from typing import Literal
 
 from google import genai
@@ -5,6 +6,8 @@ from google.genai import types
 from pydantic import BaseModel
 
 from common.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class AssistantResponse(BaseModel):
@@ -60,7 +63,21 @@ PERTANYAAN PENGGUNA:
 
         parsed = response.parsed
 
-        if not isinstance(parsed, AssistantResponse):
-            raise RuntimeError("Gemini returned an invalid structured response")
+        if isinstance(parsed, AssistantResponse):
+            return parsed
 
-        return parsed
+        # Safety blocks or malformed structured output should not surface as a
+        # server fault. Fall back to an unsure answer so the caller can still
+        # respond gracefully.
+        logger.warning(
+            "Gemini returned no structured answer (parsed=%r, finish_reason=%s)",
+            parsed,
+            getattr(response.candidates[0], "finish_reason", None)
+            if response.candidates
+            else None,
+        )
+        return AssistantResponse(
+            confidence="unsure",
+            text_answer="Maaf, saya belum bisa menjawab pertanyaan itu saat ini.",
+            text_tts="Maaf, saya belum bisa menjawab pertanyaan itu saat ini.",
+        )
