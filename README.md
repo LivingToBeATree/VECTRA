@@ -9,7 +9,7 @@ answer generation (Gemini) → text-to-speech (Supertonic).
 
 ### Prerequisites
 
-- Python 3.11+
+- Python 3.12+
 - A Gemini API key
 
 ### Setup
@@ -18,7 +18,7 @@ answer generation (Gemini) → text-to-speech (Supertonic).
 cd backend
 python -m venv ..\.venv
 ..\.venv\Scripts\Activate.ps1
-pip install -r requirement.txt -r requirement-dev.txt
+pip install -r requirements.txt -r requirements-dev.txt
 Copy-Item .env.example .env
 # Set GEMINI_API_KEY in backend\.env
 ```
@@ -44,6 +44,25 @@ uvicorn service.main:app --reload
 ```powershell
 cd backend
 python -m pytest
+```
+
+### Run with Docker
+
+```powershell
+cd backend
+Copy-Item .env.example .env
+# Set GEMINI_API_KEY in backend\.env
+docker compose -f docker/docker-compose.yml up --build
+```
+
+The compose file persists the Chroma DB under `backend/data/`, caches downloaded
+models in a named volume, and installs CPU-only Torch to keep the image small.
+The first startup downloads the Whisper, Supertonic, and embedding models; the
+healthcheck allows up to five minutes for that.
+
+```powershell
+# Load QA data inside the container (first run or after CSV changes)
+docker compose -f docker/docker-compose.yml run --rm backend python -m ingestion.load_qa --csv data/qa.csv --reset
 ```
 
 ### Endpoints
