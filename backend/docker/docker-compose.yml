@@ -1,0 +1,25 @@
+name: vectra
+
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: vectra-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../.env
+    environment:
+      CHROMA_PATH: /app/backend/data/chroma
+      HF_HOME: /app/backend/.cache/huggingface
+      SUPERTONIC_CACHE_DIR: /app/backend/.cache/supertonic
+    volumes:
+      # Persist the Chroma DB and QA data across container restarts.
+      - ../data:/app/backend/data
+      # Persist downloaded STT/TTS/embedding models across container rebuilds.
+      - model-cache:/app/backend/.cache
+    restart: unless-stopped
+
+volumes:
+  model-cache:
