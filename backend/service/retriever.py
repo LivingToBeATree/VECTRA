@@ -9,7 +9,6 @@ from common.config import settings
 
 COLLECTION_NAME = "vectra"
 
-
 class RetrieverService:
     def __init__(self, path: Path | str | None = None):
         self.embedding_function = SentenceTransformerEmbeddingFunction(
