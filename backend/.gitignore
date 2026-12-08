@@ -14,3 +14,6 @@ __pycache__/
 .env
 *.pem
 *.key
+
+# Local Chroma database (regenerate with ingestion/load_qa.py)
+data/chroma/
