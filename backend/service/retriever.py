@@ -38,6 +38,9 @@ class RetrieverService:
         self.collection = self._get_collection()
 
     def search(self, query: str, n_results: int | None = None) -> list[dict]:
+        if not query or not query.strip():
+            return []
+
         count = self.collection.count()
 
         if count == 0:
