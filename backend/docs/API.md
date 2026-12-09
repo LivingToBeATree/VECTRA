@@ -36,8 +36,8 @@ Content-Type: `multipart/form-data`
 
 ```json
 {
-  "language": "en",
-  "text": "Where is the library?"
+  "language": "id",
+  "text": "Di mana perpustakaan?"
 }
 ```
 
@@ -54,7 +54,7 @@ Content-Type: `application/json`
 
 ```json
 {
-  "question": "Where is the podcast room?"
+  "question": "Di mana ruang podcast?"
 }
 ```
 
@@ -67,7 +67,7 @@ Content-Type: `application/json`
 ```json
 {
   "confidence": "confident",
-  "text_answer": "The podcast room is on Floor 1.",
+  "text_answer": "Ruang podcast berada di Lantai 1.",
   "duration": 1.75,
   "audio_base64": "BASE64_ENCODED_WAV_AUDIO"
 }
@@ -114,8 +114,9 @@ cd backend
 python -m ingestion.load_qa --csv data/qa.csv --reset
 ```
 
-The bundled `data/qa.csv` contains English question/answer pairs. Re-run with
-`--reset` whenever the CSV changes.
+The bundled `data/qa.csv` contains Indonesian question/answer pairs. Re-run with
+`--reset` whenever the CSV changes. `--reset` clears the existing collection even
+when the CSV has no usable rows, so stale data is never left behind.
 
 ## Docker
 
@@ -147,17 +148,18 @@ configurable through the environment:
 |---|---|---|
 | `APP_NAME` | `VECTRA` | FastAPI application title |
 | `ENVIRONMENT` | `development` | Deployment label available on `app.state.environment` |
-| `DEBUG` | `true` | Enables FastAPI debug mode |
+| `DEBUG` | `false` | Enables FastAPI debug mode |
 | `GEMINI_API_KEY` | *(required)* | API key used to authenticate with Gemini |
 | `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini model used to generate answers |
 | `STT_MODEL` | `small` | Faster-Whisper model |
 | `STT_DEVICE` | `auto` | Faster-Whisper device |
 | `STT_COMPUTE_TYPE` | `int8` | Faster-Whisper compute type |
 | `TTS_VOICE` | `F1` | Supertonic voice |
-| `TTS_LANGUAGE` | `id` | Language passed to Supertonic; match the language of your answers (`en` for the bundled English corpus) |
-| `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L12-v2` | Sentence-transformer embedding model |
+| `TTS_LANGUAGE` | `id` | Language passed to Supertonic; match the language of your answers (`id` matches the bundled Indonesian corpus) |
+| `EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Multilingual sentence-transformer embedding model (supports Indonesian) |
 | `CHROMA_PATH` | `data/chroma` | Persistent Chroma database directory, relative to the backend directory unless absolute |
 | `RETRIEVAL_TOP_K` | `5` | Maximum documents retrieved per query |
+| `RETRIEVAL_MAX_DISTANCE` | `0.6` | Maximum cosine distance for a retrieved document; weaker matches are discarded and treated as no match |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated list of allowed browser origins |
 | `MAX_AUDIO_SIZE` | `10485760` | Maximum upload size in bytes (10 MB) |
 | `MAX_CHUNK_SIZE` | `1048576` | Upload read chunk size in bytes (1 MB) |

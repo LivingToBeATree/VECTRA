@@ -45,6 +45,16 @@ def _read_int(name: str, default: int) -> int:
     except ValueError as exc:
         raise ValueError(f"{name} must be an integer") from exc
 
+# Read and validate a floating-point environment variable.
+def _read_float(name: str, default: float) -> float:
+    """
+    Convert an environment value to a float and report the setting name on failure.
+    """
+    try:
+        return float(os.getenv(name, str(default)))
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number") from exc
+
 # Read a comma-separated environment variable as a list.
 def _read_list(name: str, default: list[str]) -> list[str]:
     """
@@ -73,7 +83,7 @@ class Settings:
     """
     APP_NAME: str = os.getenv("APP_NAME", "VECTRA")
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
-    DEBUG: bool = _read_bool("DEBUG", True)
+    DEBUG: bool = _read_bool("DEBUG", False)
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
     STT_MODEL: str = os.getenv("STT_MODEL", "small")
@@ -83,12 +93,16 @@ class Settings:
     TTS_LANGUAGE: str = os.getenv("TTS_LANGUAGE", "id")
     EMBEDDING_MODEL: str = os.getenv(
         "EMBEDDING_MODEL",
-        "sentence-transformers/all-MiniLM-L12-v2",
+        "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
     )
     # Settings are read at import time by design; RUF009 flags the function call
     # in a dataclass default, which is intentional for this frozen config.
     CHROMA_PATH: Path = _read_path("CHROMA_PATH", "data/chroma")  # noqa: RUF009
     RETRIEVAL_TOP_K: int = _read_int("RETRIEVAL_TOP_K", 5)
+    RETRIEVAL_MAX_DISTANCE: float = _read_float(
+        "RETRIEVAL_MAX_DISTANCE",
+        0.6,
+    )
     CORS_ORIGINS: list[str] = field(
         default_factory=lambda: _read_list("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
     )
@@ -103,6 +117,10 @@ class Settings:
             raise ValueError("GEMINI_API_KEY is not configured")
         if self.RETRIEVAL_TOP_K < 1:
             raise ValueError("RETRIEVAL_TOP_K must be greater than zero")
+        if not 0.0 <= self.RETRIEVAL_MAX_DISTANCE <= 2.0:
+            raise ValueError(
+                "RETRIEVAL_MAX_DISTANCE must be between 0 and 2"
+            )
         if self.MAX_AUDIO_SIZE <= 0:
             raise ValueError("MAX_AUDIO_SIZE must be greater than 0")
         if self.MAX_CHUNK_SIZE <= 0:
