@@ -39,6 +39,18 @@ def test_validate_requires_positive_size_limits(field_name):
         ).validate()
 
 
+@pytest.mark.parametrize("max_distance", [-0.1, 2.1])
+def test_validate_rejects_invalid_retrieval_max_distance(max_distance):
+    """
+    Require RETRIEVAL_MAX_DISTANCE to stay within the cosine distance range.
+    """
+    with pytest.raises(ValueError, match="RETRIEVAL_MAX_DISTANCE"):
+        Settings(
+            GEMINI_API_KEY="test-key",
+            RETRIEVAL_MAX_DISTANCE=max_distance,
+        ).validate()
+
+
 def test_cors_origins_can_be_overridden():
     """
     Preserve an explicitly configured CORS origin list.

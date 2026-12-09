@@ -65,4 +65,19 @@ def test_load_qa_returns_zero_for_empty_csv(tmp_path):
     retriever = MagicMock()
 
     assert load_qa(csv_path, retriever) == 0
+    retriever.reset.assert_not_called()
+    retriever.add_documents.assert_not_called()
+
+
+def test_load_qa_resets_on_empty_csv_when_requested(tmp_path):
+    """
+    Clear stale data when --reset is requested even if the CSV is empty.
+    """
+    csv_path = tmp_path / "qa.csv"
+    csv_path.write_text("question,answer\n", encoding="utf-8")
+
+    retriever = MagicMock()
+
+    assert load_qa(csv_path, retriever, reset=True) == 0
+    retriever.reset.assert_called_once()
     retriever.add_documents.assert_not_called()

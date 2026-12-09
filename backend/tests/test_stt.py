@@ -61,7 +61,7 @@ def test_transcribe_fails_when_model_is_not_loaded():
         service.transcribe("sample.wav")
         assert False, "Expected RuntimeError"
     except RuntimeError as error:
-        assert str(error) == "STT model has not been loaded"
+        assert str(error) == "Model STT belum dimuat"
 
 def test_validate_audio_accepts_valid_wav(tmp_path):
     audio_path = tmp_path / "valid.wav"
@@ -77,5 +77,5 @@ def test_validate_audio_rejects_invalid_audio(tmp_path):
 
     service = STTService()
 
-    with pytest.raises(ValueError, match="Invalid or unsupported audio file"):
+    with pytest.raises(ValueError, match="Berkas audio tidak valid atau tidak didukung"):
         service.validate_audio(str(audio_path))

@@ -153,3 +153,55 @@ def test_constructor_accepts_custom_path(
     RetrieverService(path=tmp_path)
 
     mock_client.assert_called_once_with(path=str(tmp_path))
+
+
+@patch("service.retriever.chromadb.PersistentClient")
+@patch("service.retriever.SentenceTransformerEmbeddingFunction")
+def test_search_filters_results_beyond_max_distance(
+    mock_embedding,
+    mock_client,
+):
+    """
+    Drop retrieved documents whose cosine distance exceeds the cutoff.
+    """
+    collection = MagicMock()
+    collection.count.return_value = 3
+    collection.query.return_value = {
+        "documents": [["Document A", "Document B", "Document C"]],
+        "metadatas": [[{"source": "a"}, {"source": "b"}, {"source": "c"}]],
+        "distances": [[0.1, 0.5, 0.9]],
+    }
+
+    mock_client.return_value.get_or_create_collection.return_value = collection
+
+    service = RetrieverService()
+    results = service.search("library hours", max_distance=0.5)
+
+    assert [result["document"] for result in results] == [
+        "Document A",
+        "Document B",
+    ]
+
+
+@patch("service.retriever.chromadb.PersistentClient")
+@patch("service.retriever.SentenceTransformerEmbeddingFunction")
+def test_search_returns_empty_when_all_results_exceed_max_distance(
+    mock_embedding,
+    mock_client,
+):
+    """
+    Treat an all-weak result set as no match so the caller can answer unsure.
+    """
+    collection = MagicMock()
+    collection.count.return_value = 2
+    collection.query.return_value = {
+        "documents": [["Document A", "Document B"]],
+        "metadatas": [[{"source": "a"}, {"source": "b"}]],
+        "distances": [[0.8, 0.9]],
+    }
+
+    mock_client.return_value.get_or_create_collection.return_value = collection
+
+    service = RetrieverService()
+
+    assert service.search("off topic", max_distance=0.6) == []

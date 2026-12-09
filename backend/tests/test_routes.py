@@ -77,7 +77,7 @@ def test_answer_returns_structured_payload():
         fake_retriever,
         fake_llm,
         lambda _text: (b"fake-wav-data", 1.25),
-    ), TestClient(app) as client:
+    ) as (_, fake_tts), TestClient(app) as client:
         response = client.post(
             "/api/answer",
             json={"question": "Where is the podcast room?"},
@@ -91,9 +91,16 @@ def test_answer_returns_structured_payload():
     assert base64.b64decode(data["audio_base64"]) == b"fake-wav-data"
 
     fake_llm.generate_answer.assert_called_once()
-    context = fake_llm.generate_answer.call_args.args[1]
-    assert "A: The podcast room is on Floor 1." in context
+    assert fake_llm.generate_answer.call_args.args[0] == (
+        "Where is the podcast room?"
+    )
 
+    context = fake_llm.generate_answer.call_args.args[1]
+    assert "Jawaban: The podcast room is on Floor 1." in context
+
+    fake_tts.synthesize.assert_called_once_with(
+        "The podcast room is on floor one."
+    )
 
 def test_answer_accepts_legacy_text_field():
     """
@@ -167,7 +174,7 @@ def test_stt_returns_transcribed_text_and_language():
 def test_stt_rejects_invalid_audio_data():
     with _patched_pipeline() as (mock_stt, _):
         mock_stt.validate_audio.side_effect = ValueError(
-            "Invalid or unsupported audio file"
+            "Berkas audio tidak valid atau tidak didukung"
         )
 
         with TestClient(app) as client:
@@ -183,7 +190,7 @@ def test_stt_rejects_invalid_audio_data():
             )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == "Invalid or unsupported audio file"
+    assert response.json()["detail"] == "Berkas audio tidak valid atau tidak didukung"
     mock_stt.validate_audio.assert_called_once()
     mock_stt.transcribe.assert_not_called()
 
@@ -244,7 +251,7 @@ def test_stt_rejects_non_audio_file():
 
     assert response.status_code == 415
     assert response.json()["detail"] == (
-        "Unsupported file type. Please upload an audio file."
+        "Tipe berkas tidak didukung. Silakan unggah berkas audio."
     )
 
 
@@ -266,7 +273,7 @@ def test_stt_rejects_empty_audio_file():
 
     assert response.status_code == 400
     assert response.json()["detail"] == (
-        "Uploaded audio file is empty."
+        "Berkas audio yang diunggah kosong."
     )
 
 
@@ -288,7 +295,7 @@ def test_stt_rejects_oversized_audio_file():
 
     assert response.status_code == 413
     assert response.json()["detail"] == (
-        "Audio file is too large. Maximum size is 10 MB."
+        "Berkas audio terlalu besar. Ukuran maksimum adalah 10 MB."
     )
 
 
@@ -352,3 +359,51 @@ def test_lifespan_cleans_up_services():
         assert fake_llm.client is None
         assert fake_retriever.client is None
         assert fake_retriever.collection is None
+
+def test_answer_handles_retriever_failure():
+    """
+    Return an HTTP 500 when retrieval fails.
+    """
+    fake_retriever = MagicMock()
+    fake_retriever.search.side_effect = RuntimeError(
+        "ChromaDB connection failed"
+    )
+
+    with _patched_pipeline(fake_retriever) as (_, mock_tts), TestClient(app) as client:
+        response = client.post(
+            "/api/answer",
+            json={"question": "Where is the podcast room?"},
+        )
+
+    assert response.status_code == 500
+    mock_tts.synthesize.assert_not_called()
+
+def test_answer_handles_llm_failure():
+    """
+    Return an HTTP 500 when answer generation fails.
+    """
+    fake_retriever = MagicMock()
+    fake_retriever.search.return_value = [
+        {
+            "document": "Where is the podcast room?",
+            "metadata": {"answer": "The podcast room is on Floor 1."},
+            "distance": 0.2,
+        }
+    ]
+
+    fake_llm = MagicMock()
+    fake_llm.generate_answer.side_effect = RuntimeError(
+        "Gemini API failed"
+    )
+
+    with _patched_pipeline(
+        fake_retriever,
+        fake_llm,
+    ) as (_, mock_tts), TestClient(app) as client:
+        response = client.post(
+            "/api/answer",
+            json={"question": "Where is the podcast room?"},
+        )
+
+    assert response.status_code == 500
+    mock_tts.synthesize.assert_not_called()

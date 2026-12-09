@@ -16,7 +16,7 @@ def test_synthesize_fails_when_model_is_not_loaded():
     """
     service = TTSService()
 
-    with pytest.raises(RuntimeError, match="TTS model has not been loaded"):
+    with pytest.raises(RuntimeError, match="Model TTS belum dimuat"):
         service.synthesize("Halo, selamat datang.")
 
 
