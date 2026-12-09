@@ -39,7 +39,7 @@ def format_context(results: list[dict]) -> str:
 
         if "answer" in metadata:
             parts.append(
-                f"Q: {result['document']}\nA: {metadata['answer']}"
+                f"Pertanyaan: {result['document']}\nJawaban: {metadata['answer']}"
             )
         else:
             parts.append(result["document"])
@@ -62,7 +62,7 @@ async def speech_to_text(
     if not audio.content_type or not audio.content_type.startswith("audio/"):
         raise HTTPException(
             status_code=415,
-            detail="Unsupported file type. Please upload an audio file.",
+            detail="Tipe berkas tidak didukung. Silakan unggah berkas audio.",
         )
 
     audio_bytes = bytearray()
@@ -74,7 +74,7 @@ async def speech_to_text(
             raise HTTPException(
                 status_code=413,
                 detail=(
-                    f"Audio file is too large. Maximum size is "
+                    f"Berkas audio terlalu besar. Ukuran maksimum adalah "
                     f"{settings.MAX_AUDIO_SIZE / (1024 * 1024):.0f} MB."
                 ),
             )
@@ -82,7 +82,7 @@ async def speech_to_text(
     if not audio_bytes:
         raise HTTPException(
             status_code=400,
-            detail="Uploaded audio file is empty.",
+            detail="Berkas audio yang diunggah kosong.",
         )
 
     with tempfile.NamedTemporaryFile(
@@ -114,7 +114,7 @@ async def speech_to_text(
         logger.exception("STT transcription failed")
         raise HTTPException(
             status_code=500,
-            detail="Speech transcription failed.",
+            detail="Transkripsi suara gagal.",
         ) from exc
 
     finally:
@@ -144,7 +144,7 @@ async def generate_answer(
         logger.exception("Document retrieval failed")
         raise HTTPException(
             status_code=500,
-            detail="Document retrieval failed.",
+            detail="Pengambilan dokumen gagal.",
         ) from exc
 
     if not results:
@@ -167,7 +167,7 @@ async def generate_answer(
             logger.exception("Answer generation failed")
             raise HTTPException(
                 status_code=500,
-                detail="Answer generation failed.",
+                detail="Pembuatan jawaban gagal.",
             ) from exc
 
     try:

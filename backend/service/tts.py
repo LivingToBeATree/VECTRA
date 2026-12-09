@@ -39,7 +39,7 @@ class TTSService:
         Synthesize text and return WAV bytes plus the total duration in seconds.
         """
         if self.tts is None or self.voice_style is None:
-            raise RuntimeError("TTS model has not been loaded")
+            raise RuntimeError("Model TTS belum dimuat")
 
         wav, duration = self.tts.synthesize(
             text,

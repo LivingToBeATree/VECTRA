@@ -37,7 +37,7 @@ class AnswerRequest(BaseModel):
         value = value.strip()
 
         if not value:
-            raise ValueError("Question cannot be empty.")
+            raise ValueError("Pertanyaan tidak boleh kosong.")
 
         return value
 

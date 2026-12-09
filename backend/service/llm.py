@@ -39,8 +39,8 @@ ATURAN:
 5. Isi "text_tts" dengan isi yang sama seperti "text_answer", tetapi tuliskan angka,
    simbol, dan singkatan dalam bentuk kata agar terdengar natural saat diucapkan.
 6. Jangan pernah mengarang informasi mengenai perpustakaan.
-7. Berikan jawaban yang ringkas dan jawab dalam bahasa yang sama dengan pertanyaan
-   pengguna.
+7. Berikan jawaban yang ringkas dan SELALU jawab dalam Bahasa Indonesia, apa pun
+   bahasa pertanyaan pengguna.
 """
 
 

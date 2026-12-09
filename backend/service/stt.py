@@ -37,7 +37,7 @@ class STTService:
         Transcribe an audio file and join recognized segments into one text.
         """
         if self.model is None:
-            raise RuntimeError("STT model has not been loaded")
+            raise RuntimeError("Model STT belum dimuat")
 
         segments, info = self.model.transcribe(
             audio_path,
@@ -58,7 +58,7 @@ class STTService:
                 audio_streams = container.streams.audio
 
                 if not audio_streams:
-                    raise ValueError("No audio stream found")
+                    raise ValueError("Aliran audio tidak ditemukan")
 
                 decoded_frames = 0
 
@@ -68,7 +68,7 @@ class STTService:
                         decoded_frames += 1
 
                 if decoded_frames == 0:
-                    raise ValueError("No audio frames found")
+                    raise ValueError("Frame audio tidak ditemukan")
 
         except (av.error.FFmpegError, OSError) as exc:
-            raise ValueError("Invalid or unsupported audio file") from exc
+            raise ValueError("Berkas audio tidak valid atau tidak didukung") from exc
