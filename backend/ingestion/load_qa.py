@@ -45,11 +45,13 @@ def load_qa(
     """
     rows = read_qa_rows(Path(csv_path))
 
-    if not rows:
-        return 0
-
+    # Reset before the empty check: an empty CSV with --reset must still clear
+    # the previously loaded collection instead of leaving stale data behind.
     if reset:
         retriever.reset()
+
+    if not rows:
+        return 0
 
     documents = [question for question, _ in rows]
     metadatas = [
