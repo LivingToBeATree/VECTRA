@@ -8,6 +8,7 @@ upserts, resets the collection, and performs cosine-similarity searches.
 from pathlib import Path
 
 import chromadb
+from chromadb.errors import NotFoundError
 from chromadb.utils.embedding_functions import (
     SentenceTransformerEmbeddingFunction,
 )
@@ -50,15 +51,20 @@ class RetrieverService:
         """
         try:
             self.client.delete_collection(COLLECTION_NAME)
-        except Exception:  # noqa: BLE001, S110
+        except NotFoundError:
             # The collection may not exist yet; nothing to delete.
             pass
 
         self.collection = self._get_collection()
 
-    def search(self, query: str, n_results: int | None = None) -> list[dict]:
+    def search(
+        self,
+        query: str,
+        n_results: int | None = None,
+        max_distance: float | None = None,
+    ) -> list[dict]:
         """
-        Query the collection and return documents, metadata, and similarity distances.
+        Query the collection and return documents within the distance cutoff.
         """
         if not query or not query.strip():
             return []
@@ -70,6 +76,9 @@ class RetrieverService:
 
         if n_results is None:
             n_results = settings.RETRIEVAL_TOP_K
+
+        if max_distance is None:
+            max_distance = settings.RETRIEVAL_MAX_DISTANCE
 
         results = self.collection.query(
             query_texts=[query],
@@ -92,6 +101,7 @@ class RetrieverService:
                 metadatas,
                 distances
             )
+            if distance is not None and distance <= max_distance
         ]
 
     def add_documents(
