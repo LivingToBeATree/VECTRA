@@ -33,7 +33,7 @@ def _read_bool(name: str, default: bool) -> bool:
         return True
     if value in ("false", "0", "f", "no", "off"):
         return False
-    raise ValueError(f"{name} must be a boolean value")
+    raise ValueError(f"Nilai {name} harus berupa boolean.")
 
 # Read and validate an integer environment variable.
 def _read_int(name: str, default: int) -> int:
@@ -43,7 +43,7 @@ def _read_int(name: str, default: int) -> int:
     try:
         return int(os.getenv(name, str(default)))
     except ValueError as exc:
-        raise ValueError(f"{name} must be an integer") from exc
+        raise ValueError(f"Nilai {name} harus berupa bilangan bulat.") from exc
 
 # Read and validate a floating-point environment variable.
 def _read_float(name: str, default: float) -> float:
@@ -53,7 +53,7 @@ def _read_float(name: str, default: float) -> float:
     try:
         return float(os.getenv(name, str(default)))
     except ValueError as exc:
-        raise ValueError(f"{name} must be a number") from exc
+        raise ValueError(f"Nilai {name} harus berupa angka.") from exc
 
 # Read a comma-separated environment variable as a list.
 def _read_list(name: str, default: list[str]) -> list[str]:
@@ -76,6 +76,10 @@ def _read_path(name: str, default: str) -> Path:
     return path if path.is_absolute() else BACKEND_DIR / path
 
 
+# Resolve once at import time, like every other setting in this module.
+_DEFAULT_CHROMA_PATH = _read_path("CHROMA_PATH", "data/chroma")
+
+
 @dataclass(frozen=True)
 class Settings:
     """
@@ -95,9 +99,7 @@ class Settings:
         "EMBEDDING_MODEL",
         "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
     )
-    # Settings are read at import time by design; RUF009 flags the function call
-    # in a dataclass default, which is intentional for this frozen config.
-    CHROMA_PATH: Path = _read_path("CHROMA_PATH", "data/chroma")  # noqa: RUF009
+    CHROMA_PATH: Path = _DEFAULT_CHROMA_PATH
     RETRIEVAL_TOP_K: int = _read_int("RETRIEVAL_TOP_K", 5)
     RETRIEVAL_MAX_DISTANCE: float = _read_float(
         "RETRIEVAL_MAX_DISTANCE",
@@ -114,17 +116,17 @@ class Settings:
         Check settings that are required for safe application startup.
         """
         if not self.GEMINI_API_KEY:
-            raise ValueError("GEMINI_API_KEY is not configured")
+            raise ValueError("GEMINI_API_KEY belum dikonfigurasi.")
         if self.RETRIEVAL_TOP_K < 1:
-            raise ValueError("RETRIEVAL_TOP_K must be greater than zero")
+            raise ValueError("RETRIEVAL_TOP_K harus lebih besar dari nol.")
         if not 0.0 <= self.RETRIEVAL_MAX_DISTANCE <= 2.0:
             raise ValueError(
-                "RETRIEVAL_MAX_DISTANCE must be between 0 and 2"
+                "RETRIEVAL_MAX_DISTANCE harus bernilai antara 0 dan 2."
             )
         if self.MAX_AUDIO_SIZE <= 0:
-            raise ValueError("MAX_AUDIO_SIZE must be greater than 0")
+            raise ValueError("MAX_AUDIO_SIZE harus lebih besar dari nol.")
         if self.MAX_CHUNK_SIZE <= 0:
-            raise ValueError("MAX_CHUNK_SIZE must be greater than 0")
+            raise ValueError("MAX_CHUNK_SIZE harus lebih besar dari nol.")
 
 
 settings = Settings()
