@@ -13,7 +13,8 @@ from chromadb.utils.embedding_functions import (
     SentenceTransformerEmbeddingFunction,
 )
 
-from common.config import settings
+from common.config import Settings
+from common.config import settings as default_settings
 
 COLLECTION_NAME = "vectra"
 
@@ -26,6 +27,7 @@ class RetrieverService:
         path: Path | str | None = None,
         *,
         validate_embedding_model: bool = True,
+        settings: Settings | None = None,
     ):
         """
         Initialize embeddings and open or create the configured collection.
@@ -33,12 +35,13 @@ class RetrieverService:
         Set ``validate_embedding_model`` to False only for ingestion flows that
         rebuild the collection immediately, so a stale model can still be reset.
         """
+        self.settings = settings or default_settings
         self.embedding_function = SentenceTransformerEmbeddingFunction(
-            model_name=settings.EMBEDDING_MODEL
+            model_name=self.settings.EMBEDDING_MODEL
         )
 
         self.client = chromadb.PersistentClient(
-            path=str(path or settings.CHROMA_PATH)
+            path=str(path or self.settings.CHROMA_PATH)
         )
 
         self.collection = self._get_collection(validate_embedding_model)
@@ -49,7 +52,7 @@ class RetrieverService:
         """
         metadata = {
             "hnsw:space": "cosine",
-            "embedding_model": settings.EMBEDDING_MODEL,
+            "embedding_model": self.settings.EMBEDDING_MODEL,
         }
 
         persisted_collection = None
@@ -97,18 +100,17 @@ class RetrieverService:
         except (NotFoundError, ValueError):
             return None
 
-    @classmethod
-    def _check_persisted_embedding_model(cls, collection) -> None:
+    def _check_persisted_embedding_model(self, collection) -> None:
         """
         Refuse to use vectors embedded with a different or unknown model.
         """
-        persisted_model = cls._persisted_embedding_model(collection)
+        persisted_model = self._persisted_embedding_model(collection)
 
-        if persisted_model and persisted_model != settings.EMBEDDING_MODEL:
+        if persisted_model and persisted_model != self.settings.EMBEDDING_MODEL:
             raise RuntimeError(
                 "Model embedding untuk koleksi Chroma yang ada tidak cocok: "
                 f"tersimpan={persisted_model!r}, "
-                f"dikonfigurasi={settings.EMBEDDING_MODEL!r}. "
+                f"dikonfigurasi={self.settings.EMBEDDING_MODEL!r}. "
                 "Bangun ulang koleksi dengan "
                 "`python -m ingestion.load_qa --csv data/qa.csv --reset`."
             )
@@ -167,10 +169,10 @@ class RetrieverService:
             return []
 
         if n_results is None:
-            n_results = settings.RETRIEVAL_TOP_K
+            n_results = self.settings.RETRIEVAL_TOP_K
 
         if max_distance is None:
-            max_distance = settings.RETRIEVAL_MAX_DISTANCE
+            max_distance = self.settings.RETRIEVAL_MAX_DISTANCE
 
         results = self.collection.query(
             query_texts=[query],
