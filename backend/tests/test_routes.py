@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from common.config import settings
 from service.llm import AssistantResponse
 from service.main import app
+from service.stt import AudioValidationError
 
 
 @contextmanager
@@ -42,6 +43,7 @@ def _patched_pipeline(
         mock_llm_class.return_value = llm
         yield mock_stt, mock_tts
 
+
 def _make_wav_bytes() -> bytes:
     buffer = io.BytesIO()
 
@@ -52,6 +54,7 @@ def _make_wav_bytes() -> bytes:
         wav_file.writeframes(b"\x00\x00" * 1600)
 
     return buffer.getvalue()
+
 
 def test_answer_returns_structured_payload():
     """
@@ -101,6 +104,7 @@ def test_answer_returns_structured_payload():
     fake_tts.synthesize.assert_called_once_with(
         "The podcast room is on floor one."
     )
+
 
 def test_answer_accepts_legacy_text_field():
     """
@@ -172,8 +176,11 @@ def test_stt_returns_transcribed_text_and_language():
 
 
 def test_stt_rejects_invalid_audio_data():
+    """
+    Return 400 when uploaded bytes are not a valid audio stream.
+    """
     with _patched_pipeline() as (mock_stt, _):
-        mock_stt.validate_audio.side_effect = ValueError(
+        mock_stt.validate_audio.side_effect = AudioValidationError(
             "Berkas audio tidak valid atau tidak didukung"
         )
 
@@ -194,6 +201,7 @@ def test_stt_rejects_invalid_audio_data():
     mock_stt.validate_audio.assert_called_once()
     mock_stt.transcribe.assert_not_called()
 
+
 def test_answer_rejects_empty_question():
     """
     Reject an empty question with a 422 response.
@@ -205,6 +213,7 @@ def test_answer_rejects_empty_question():
         )
 
     assert response.status_code == 422
+    assert response.json()["detail"][0]["msg"] == "Teks tidak boleh kosong."
 
 
 def test_answer_rejects_whitespace_question():
@@ -218,6 +227,9 @@ def test_answer_rejects_whitespace_question():
         )
 
     assert response.status_code == 422
+    assert response.json()["detail"][0]["msg"] == (
+        "Pertanyaan tidak boleh kosong."
+    )
 
 
 def test_answer_rejects_overlong_question():
@@ -231,6 +243,59 @@ def test_answer_rejects_overlong_question():
         )
 
     assert response.status_code == 422
+    assert response.json()["detail"][0]["msg"] == (
+        "Teks terlalu panjang. Maksimum 2000 karakter."
+    )
+
+
+def test_answer_rejects_missing_question():
+    """
+    Localize the validation error for a missing question field.
+    """
+    with _patched_pipeline(), TestClient(app) as client:
+        response = client.post(
+            "/api/answer",
+            json={},
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["msg"] == "Kolom ini wajib diisi."
+
+
+def test_answer_rejects_non_string_question():
+    """
+    Localize the validation error for a non-string question field.
+    """
+    with _patched_pipeline(), TestClient(app) as client:
+        response = client.post(
+            "/api/answer",
+            json={"question": 123},
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["msg"] == "Input harus berupa teks."
+
+
+def test_unknown_route_returns_localized_not_found():
+    """
+    Localize the framework's default 404 response.
+    """
+    with _patched_pipeline(), TestClient(app) as client:
+        response = client.get("/route-yang-tidak-ada")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Endpoint tidak ditemukan."}
+
+
+def test_wrong_method_returns_localized_method_not_allowed():
+    """
+    Localize the framework's default 405 response.
+    """
+    with _patched_pipeline(), TestClient(app) as client:
+        response = client.post("/health")
+
+    assert response.status_code == 405
+    assert response.json() == {"detail": "Metode HTTP tidak diizinkan."}
 
 
 def test_stt_rejects_non_audio_file():
@@ -299,6 +364,29 @@ def test_stt_rejects_oversized_audio_file():
     )
 
 
+def test_stt_returns_500_when_transcription_fails():
+    """
+    Return a localized 500 when transcription raises an unexpected error.
+    """
+    with _patched_pipeline() as (mock_stt, _):
+        mock_stt.transcribe.side_effect = ValueError("decoder exploded")
+
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/stt",
+                files={
+                    "audio": (
+                        "valid.wav",
+                        _make_wav_bytes(),
+                        "audio/wav",
+                    )
+                },
+            )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Transkripsi suara gagal."
+
+
 def test_answer_returns_text_when_tts_fails():
     """
     Preserve the text answer when speech synthesis raises an exception.
@@ -360,6 +448,7 @@ def test_lifespan_cleans_up_services():
         assert fake_retriever.client is None
         assert fake_retriever.collection is None
 
+
 def test_answer_handles_retriever_failure():
     """
     Return an HTTP 500 when retrieval fails.
@@ -377,6 +466,7 @@ def test_answer_handles_retriever_failure():
 
     assert response.status_code == 500
     mock_tts.synthesize.assert_not_called()
+
 
 def test_answer_handles_llm_failure():
     """

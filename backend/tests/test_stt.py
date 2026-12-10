@@ -1,6 +1,7 @@
 """
 Tests for Faster-Whisper transcription and unloaded-model validation.
 """
+
 import io
 import wave
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from service.stt import STTService
+from service.stt import AudioValidationError, STTService
 
 
 def _make_wav_bytes() -> bytes:
@@ -21,6 +22,7 @@ def _make_wav_bytes() -> bytes:
         wav_file.writeframes(b"\x00\x00" * 1600)
 
     return buffer.getvalue()
+
 
 def test_transcribe_returns_text_and_language():
     """
@@ -63,7 +65,11 @@ def test_transcribe_fails_when_model_is_not_loaded():
     except RuntimeError as error:
         assert str(error) == "Model STT belum dimuat"
 
+
 def test_validate_audio_accepts_valid_wav(tmp_path):
+    """
+    Accept a well-formed WAV file with usable audio frames.
+    """
     audio_path = tmp_path / "valid.wav"
     audio_path.write_bytes(_make_wav_bytes())
 
@@ -71,11 +77,43 @@ def test_validate_audio_accepts_valid_wav(tmp_path):
     service.validate_audio(str(audio_path))
 
 
+def test_validate_audio_stops_after_first_usable_frame(monkeypatch):
+    """
+    Stop decoding as soon as one non-empty frame is found.
+    """
+
+    class FakeContainer:
+        streams = SimpleNamespace(audio=[object()])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc_info):
+            return False
+
+        def decode(self, _stream):
+            yield SimpleNamespace(samples=1)
+            raise AssertionError("decoded beyond the first usable frame")
+
+    monkeypatch.setattr(
+        "service.stt.av.open",
+        lambda *_args, **_kwargs: FakeContainer(),
+    )
+
+    STTService().validate_audio("ignored.wav")
+
+
 def test_validate_audio_rejects_invalid_audio(tmp_path):
+    """
+    Reject bytes that cannot be decoded as an audio stream.
+    """
     audio_path = tmp_path / "invalid.wav"
     audio_path.write_bytes(b"this is not a valid audio file")
 
     service = STTService()
 
-    with pytest.raises(ValueError, match="Berkas audio tidak valid atau tidak didukung"):
+    with pytest.raises(
+        AudioValidationError,
+        match="Berkas audio tidak valid atau tidak didukung",
+    ):
         service.validate_audio(str(audio_path))
