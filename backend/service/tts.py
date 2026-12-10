@@ -48,8 +48,12 @@ class TTSService:
         )
 
         # Supertonic may return a scalar duration or a per-chunk array.
-        duration_array = np.atleast_1d(np.asarray(duration, dtype=np.float32)).reshape(-1)
-        duration_seconds = float(duration_array.sum()) if duration_array.size else 0.0
+        duration_array = np.atleast_1d(
+            np.asarray(duration, dtype=np.float32)
+        ).reshape(-1)
+        duration_seconds = (
+            float(duration_array.sum()) if duration_array.size else 0.0
+        )
 
         with TemporaryDirectory() as temp_dir:
             output_path = Path(temp_dir) / "speech.wav"
