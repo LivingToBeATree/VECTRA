@@ -20,12 +20,10 @@ services:
       - ../data:/app/backend/data
       # Persist downloaded STT/TTS/embedding models across container rebuilds.
       - model-cache:/app/backend/.cache
+    # Gunicorn replaces workers that stop heartbeating for 600 seconds.
     # A missing/invalid GEMINI_API_KEY fails settings.validate() in the lifespan;
-    # cap restarts so a misconfiguration surfaces instead of crash-looping forever.
-    # The autoheal sidecar restarts this container if the healthcheck stays unhealthy.
+    # cap restarts so that misconfiguration surfaces instead of crash-looping.
     restart: "on-failure:3"
-    labels:
-      autoheal: "true"
     healthcheck:
       test:
         - CMD
@@ -37,24 +35,6 @@ services:
       retries: 3
       # First startup downloads the Whisper, Supertonic, and embedding models.
       start_period: 300s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  # Restart the backend when its healthcheck reports unhealthy. The Docker
-  # socket is root-equivalent access, so this sidecar is pinned, small, and
-  # limited to the autoheal-labelled backend container.
-  autoheal:
-    image: willfarrell/autoheal:1.2.0
-    restart: unless-stopped
-    environment:
-      AUTOHEAL_CONTAINER_LABEL: autoheal
-      AUTOHEAL_INTERVAL: 30
-      AUTOHEAL_START_PERIOD: 300
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
     logging:
       driver: json-file
       options:
