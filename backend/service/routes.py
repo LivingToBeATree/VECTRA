@@ -23,6 +23,7 @@ from service.schemas import (
     AnswerResponse,
     STTResponse,
 )
+from service.stt import AudioValidationError
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -95,7 +96,7 @@ async def speech_to_text(
     try:
         await run_in_threadpool(
             stt_service.validate_audio,
-            temp_path
+            temp_path,
         )
 
         text, language = await run_in_threadpool(
@@ -104,7 +105,7 @@ async def speech_to_text(
         )
         return STTResponse(language=language, text=text)
 
-    except ValueError as exc:
+    except AudioValidationError as exc:
         raise HTTPException(
             status_code=400,
             detail=str(exc),
