@@ -115,10 +115,10 @@ python -m ingestion.load_qa --csv data/qa.csv --reset
 ```
 
 The bundled `data/qa.csv` contains Indonesian question/answer pairs. Re-run with
-`--reset` whenever the CSV changes. A header-only CSV is treated as an intentional
-empty input: `--reset` still clears the existing collection so stale data is not
-left behind. A malformed header, or a populated CSV with no complete
-question/answer rows, aborts before clearing so the current collection is kept.
+`--reset` whenever the CSV changes. A valid header-only CSV is the intentional
+way to clear the existing collection. A headerless or malformed CSV, or a
+populated CSV with no complete question/answer rows, aborts before clearing so
+the current collection is kept.
 
 The bundled rows are development seed data, not verified library policy. Replace
 them with reviewed answers before using retrieval results in production.
@@ -147,6 +147,11 @@ throwaway directory, so it never reads or modifies `data/chroma`:
 cd backend
 python -m evaluation.evaluate_retrieval --top-k 5 --verbose
 ```
+
+The query set contains Indonesian paraphrases, while every corpus answer ends
+with `…di Lantai 1.`. Recall@k therefore measures embedding behavior on
+near-identical answers. Treat this as a smoke test and regression baseline, not
+as evidence that retrieval generalizes.
 
 The report includes recall@k, MRR, the distance distribution of expected
 matches, a distance-threshold sweep, a per-category breakdown, and the
@@ -196,12 +201,20 @@ DB persists across restarts, caches downloaded STT/TTS/embedding models in a
 named volume, and installs CPU-only Torch. The first startup downloads those
 models; the `/health` healthcheck allows a five-minute start period for it.
 
-The compose file also starts an `autoheal` sidecar. It watches containers
-labelled `autoheal=true` and restarts the backend if its healthcheck stays
-unhealthy. This covers hung processes that the restart policy cannot detect,
-because restart policies only react to process exit. The sidecar mounts
-`/var/run/docker.sock`, which is root-equivalent access to the Docker daemon;
-keep it pinned and limit it to trusted hosts.
+The backend runs under Gunicorn with one Uvicorn worker and a 600-second worker
+timeout. If a worker stops sending heartbeats, Gunicorn kills and replaces it;
+this can recover an event loop that is stuck, while normal STT, retrieval, LLM,
+and TTS work runs in Starlette's threadpool and does not block worker heartbeats.
+The healthcheck remains available for visibility, but Docker restart policies
+do not react to an unhealthy healthcheck. `restart: "on-failure:3"` only restarts
+the container if its Gunicorn master exits, and caps those restarts at three.
+The worker timeout detects missed heartbeats, not every stalled request (for
+example, a saturated threadpool can leave the event loop responsive). There is
+no autoheal sidecar or Docker socket mount. The 600-second timeout also applies
+while the worker is starting: if a first-run model download takes longer than
+ten minutes before heartbeats begin, Gunicorn may repeatedly kill and respawn
+the worker without reaching the container restart cap. Keep model caches warm
+or raise the timeout to exceed expected first-start downloads.
 
 To load QA data inside the container:
 

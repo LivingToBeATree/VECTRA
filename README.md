@@ -30,7 +30,10 @@ cd backend
 python -m ingestion.load_qa --csv data/qa.csv --reset
 ```
 
-The bundled `data/qa.csv` contains Indonesian question/answer pairs.
+The bundled `data/qa.csv` contains Indonesian question/answer pairs. With
+`--reset`, a valid header-only CSV intentionally clears the collection; a
+malformed CSV or one containing data rows but no usable pairs fails before
+resetting, preserving the existing collection.
 
 ### Run the API
 
