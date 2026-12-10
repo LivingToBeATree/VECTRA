@@ -183,7 +183,7 @@ def test_load_qa_rejects_non_positive_batch_size_before_side_effects(tmp_path):
 
 def test_load_qa_rejects_csv_with_no_complete_rows(tmp_path):
     """
-    Treat a populated CSV with no usable pairs as an error, not an empty file.
+    Preserve the existing collection when --reset input has no usable pairs.
     """
     csv_path = tmp_path / "qa.csv"
     csv_path.write_text(
@@ -196,7 +196,21 @@ def test_load_qa_rejects_csv_with_no_complete_rows(tmp_path):
     with pytest.raises(CSVFormatError):
         load_qa(csv_path, retriever, reset=True)
 
-    retriever.reset.assert_not_called()
+    assert retriever.mock_calls == []
+
+
+def test_load_qa_rejects_headerless_csv_before_reset(tmp_path):
+    """
+    Require a header so only an intentional header-only CSV clears data.
+    """
+    csv_path = tmp_path / "qa.csv"
+    csv_path.write_text("", encoding="utf-8")
+    retriever = MagicMock()
+
+    with pytest.raises(CSVFormatError, match="harus memiliki kolom"):
+        load_qa(csv_path, retriever, reset=True)
+
+    assert retriever.mock_calls == []
 
 
 def test_cli_rejects_non_positive_batch_size(tmp_path, capsys):

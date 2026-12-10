@@ -15,6 +15,7 @@ from evaluation.evaluate_retrieval import (
     QueryOutcome,
     best_expected_distance,
     build_retriever,
+    format_ranking_metrics,
     load_entries,
     main,
     off_topic_details,
@@ -34,7 +35,7 @@ def test_evaluation_dataset_resolves_against_qa_csv():
     rows = read_qa_rows(DEFAULT_CSV)
     entries = resolve_entries(load_entries(DEFAULT_QUERIES), rows)
 
-    assert len(entries) >= 40
+    assert len(entries) == 48
 
     off_topic = [
         entry
@@ -82,6 +83,46 @@ def test_best_expected_distance_uses_closest_match():
 
     assert best_expected_distance(distances, retrieved, expected) == 0.2
     assert best_expected_distance((0.9,), ("other",), expected) is None
+
+
+def test_off_topic_details_keeps_first_result_when_distances_tie():
+    """
+    Preserve retrieval rank when tied distances have different documents.
+    """
+    outcome = _outcome(
+        "off-topic",
+        frozenset(),
+        None,
+        None,
+        (0.5, 0.5),
+        ("z-first-ranked", "a-second-ranked"),
+        expected_behavior="refuse",
+    )
+
+    details = off_topic_details([outcome], threshold=0.6)
+
+    assert details[0]["nearest_document"] == "z-first-ranked"
+
+
+def test_format_ranking_metrics_returns_formatted_data():
+    """
+    Format ranking statistics as a string without printing to stdout.
+    """
+    summary = {
+        "mrr": 0.75,
+        "recall": {1: 0.5, 2: 1.0},
+        "mean_expected_distance": 0.2,
+        "median_expected_distance": 0.15,
+    }
+
+    assert format_ranking_metrics(summary) == (
+        "Metrik peringkat\n"
+        "  MRR: 0.750\n"
+        "  recall@1: 0.500\n"
+        "  recall@2: 1.000\n"
+        "  rata-rata jarak dokumen yang diharapkan: 0.200\n"
+        "  median jarak dokumen yang diharapkan: 0.150"
+    )
 
 
 def _outcome(
@@ -216,7 +257,7 @@ def test_build_retriever_removes_temp_directory_on_failure(
     )
 
     with pytest.raises(RuntimeError, match="failed"):
-        build_retriever([("pertanyaan", "jawaban")], "model")
+        build_retriever([("pertanyaan", "jawaban")], evaluator.settings)
 
     assert not temp_dir.exists()
 
