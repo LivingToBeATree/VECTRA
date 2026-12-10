@@ -14,15 +14,18 @@ import statistics
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
-from unittest.mock import patch
 
-from common.config import BACKEND_DIR, settings
+from common.config import (
+    BACKEND_DIR,
+    MAX_RETRIEVAL_DISTANCE,
+    Settings,
+    settings,
+)
 from ingestion.load_qa import DEFAULT_CSV, CSVFormatError, read_qa_rows
 from service.retriever import RetrieverService
 
 DEFAULT_QUERIES = BACKEND_DIR / "evaluation" / "retrieval_queries.json"
 DEFAULT_THRESHOLDS = (0.4, 0.5, 0.6, 0.7, 0.8)
-MAX_DISTANCE = 2.0
 BEHAVIOR_ANSWER = "answer"
 BEHAVIOR_REFUSE = "refuse"
 BEHAVIORS = (BEHAVIOR_ANSWER, BEHAVIOR_REFUSE)
@@ -258,7 +261,7 @@ def evaluate_query(
     results = retriever.search(
         entry.query,
         n_results=top_k,
-        max_distance=MAX_DISTANCE,
+        max_distance=MAX_RETRIEVAL_DISTANCE,
     )
 
     retrieved = tuple(result["document"] for result in results)
@@ -416,8 +419,10 @@ def off_topic_details(
         if outcome.expected_behavior != BEHAVIOR_REFUSE:
             continue
 
+        # Equal distances keep the first-ranked result.
         nearest = min(
             zip(outcome.distances, outcome.retrieved),
+            key=lambda pair: pair[0],
             default=None,
         )
 
@@ -490,30 +495,31 @@ def category_table(outcomes: list[QueryOutcome], top_k: int) -> list[dict]:
 
 def build_retriever(
     rows: list[tuple[str, str]],
-    model: str,
+    service_settings: Settings,
 ) -> tuple[RetrieverService, Path]:
     """
     Build a temporary collection for one embedding model.
     """
     temp_dir = Path(tempfile.mkdtemp(prefix="vectra-eval-"))
-    model_settings = replace(settings, EMBEDDING_MODEL=model)
 
     succeeded = False
     try:
-        with patch("service.retriever.settings", model_settings):
-            retriever = RetrieverService(path=temp_dir)
-            retriever.add_documents(
-                [question for question, _ in rows],
-                [
-                    {
-                        "question": question,
-                        "answer": answer,
-                        "source": "qa.csv",
-                    }
-                    for question, answer in rows
-                ],
-                [f"qa-{index}" for index in range(len(rows))],
-            )
+        retriever = RetrieverService(
+            path=temp_dir,
+            settings=service_settings,
+        )
+        retriever.add_documents(
+            [question for question, _ in rows],
+            [
+                {
+                    "question": question,
+                    "answer": answer,
+                    "source": "qa.csv",
+                }
+                for question, answer in rows
+            ],
+            [f"qa-{index}" for index in range(len(rows))],
+        )
 
         succeeded = True
         return retriever, temp_dir
@@ -532,66 +538,117 @@ def print_report(
     Print a human-readable report for one embedding model.
     """
     summary = report["summary"]
+    blocks = [
+        "\n".join(
+            [
+                f"Model embedding: {model}",
+                (
+                    f"Pertanyaan: {summary['answerable']} dapat dijawab, "
+                    f"{summary['off_topic']} di luar cakupan"
+                ),
+                f"Top-k: {top_k}",
+            ]
+        ),
+        format_ranking_metrics(summary),
+        format_threshold_metrics(report["thresholds"]),
+        format_category_metrics(report["categories"]),
+        format_off_topic_metrics(
+            report["off_topic_threshold"],
+            report["off_topic_details"],
+        ),
+    ]
 
-    print(f"\nModel embedding: {model}")
-    print(
-        f"Pertanyaan: {summary['answerable']} dapat dijawab, "
-        f"{summary['off_topic']} di luar cakupan"
-    )
-    print(f"Top-k: {top_k}")
+    if verbose and summary["misses"]:
+        blocks.append(format_miss_details(report["miss_details"]))
 
-    print("\nMetrik peringkat")
-    print(f"  MRR: {summary['mrr']:.3f}")
+    print("\n" + "\n\n".join(blocks))
+
+
+def format_ranking_metrics(summary: dict) -> str:
+    """
+    Format MRR, recall, and expected-distance statistics.
+    """
+    lines = [
+        "Metrik peringkat",
+        f"  MRR: {summary['mrr']:.3f}",
+    ]
 
     for k, value in summary["recall"].items():
-        print(f"  recall@{k}: {value:.3f}")
+        lines.append(f"  recall@{k}: {value:.3f}")
 
     if summary["mean_expected_distance"] is not None:
-        print(
-            "  rata-rata jarak dokumen yang diharapkan: "
-            f"{summary['mean_expected_distance']:.3f}"
-        )
-        print(
-            "  median jarak dokumen yang diharapkan: "
-            f"{summary['median_expected_distance']:.3f}"
+        lines.extend(
+            [
+                (
+                    "  rata-rata jarak dokumen yang diharapkan: "
+                    f"{summary['mean_expected_distance']:.3f}"
+                ),
+                (
+                    "  median jarak dokumen yang diharapkan: "
+                    f"{summary['median_expected_distance']:.3f}"
+                ),
+            ]
         )
 
-    print("\nSapuan ambang jarak")
-    print("  ambang  harapan terjaga  luar cakupan tertolak")
+    return "\n".join(lines)
 
-    for row in report["thresholds"]:
-        print(
+
+def format_threshold_metrics(thresholds: list[dict]) -> str:
+    """
+    Format the distance-threshold sweep.
+    """
+    lines = [
+        "Sapuan ambang jarak",
+        "  ambang  harapan terjaga  luar cakupan tertolak",
+    ]
+
+    for row in thresholds:
+        lines.append(
             f"  {row['threshold']:.2f}       "
             f"{row['expected_kept']:.3f}          "
             f"{row['off_topic_blocked']:.3f}"
         )
 
-    print("\nPer kategori")
-    print("  kategori                          jumlah  recall@k  MRR")
+    return "\n".join(lines)
 
-    for row in report["categories"]:
+
+def format_category_metrics(categories: list[dict]) -> str:
+    """
+    Format the per-category recall and MRR breakdown.
+    """
+    lines = [
+        "Per kategori",
+        "  kategori                          jumlah  recall@k  MRR",
+    ]
+
+    for row in categories:
         recall = (
             f"{row['recall_at_k']:.3f}"
             if row["recall_at_k"] is not None
             else "-"
         )
         mrr = f"{row['mrr']:.3f}" if row["mrr"] is not None else "-"
-
-        print(
+        lines.append(
             f"  {row['category']:<32}  "
             f"{row['queries']:>7}  "
             f"{recall:>8}  {mrr:>4}"
         )
 
-    threshold = report["off_topic_threshold"]
-    details = report["off_topic_details"]
+    return "\n".join(lines)
 
-    print(f"\nPerilaku pertanyaan di luar cakupan (ambang {threshold:.2f})")
+
+def format_off_topic_metrics(threshold: float, details: list[dict]) -> str:
+    """
+    Format the per-query off-topic gate results.
+    """
+    lines = [
+        f"Perilaku pertanyaan di luar cakupan (ambang {threshold:.2f})"
+    ]
 
     if not details:
-        print("  Tidak ada pertanyaan di luar cakupan.")
+        lines.append("  Tidak ada pertanyaan di luar cakupan.")
     else:
-        print("  status        jarak  pertanyaan")
+        lines.append("  status        jarak  pertanyaan")
 
         for row in details:
             distance = (
@@ -600,23 +657,32 @@ def print_report(
                 else "-"
             )
             status = "ditolak" if row["refused"] else "lolos ke LLM"
-            print(f"  {status:<12}  {distance:>5}  {row['query']}")
+            lines.append(f"  {status:<12}  {distance:>5}  {row['query']}")
 
         refused = sum(row["refused"] for row in details)
-        print(
+        lines.append(
             f"  {refused} dari {len(details)} pertanyaan di luar cakupan "
             "ditolak oleh ambang retrieval."
         )
 
-    if verbose and summary["misses"]:
-        print("\nPertanyaan tanpa dokumen yang diharapkan")
-        for miss in report["miss_details"]:
-            print(f"  - {miss['query']}")
-            for document, distance in zip(
-                miss["retrieved"],
-                miss["distances"],
-            ):
-                print(f"      {distance:.3f}  {document}")
+    return "\n".join(lines)
+
+
+def format_miss_details(misses: list[dict]) -> str:
+    """
+    Format retrieved documents for answerable queries that missed expectations.
+    """
+    lines = ["Pertanyaan tanpa dokumen yang diharapkan"]
+
+    for miss in misses:
+        lines.append(f"  - {miss['query']}")
+        for document, distance in zip(
+            miss["retrieved"],
+            miss["distances"],
+        ):
+            lines.append(f"      {distance:.3f}  {document}")
+
+    return "\n".join(lines)
 
 
 def print_comparison(reports: dict[str, dict], top_k: int) -> None:
@@ -657,11 +723,12 @@ def parse_thresholds(value: str) -> tuple[float, ...]:
     if any(
         not math.isfinite(threshold)
         or threshold < 0.0
-        or threshold > MAX_DISTANCE
+        or threshold > MAX_RETRIEVAL_DISTANCE
         for threshold in thresholds
     ):
         raise ValueError(
-            f"ambang harus berupa angka terbatas antara 0 dan {MAX_DISTANCE}"
+            "ambang harus berupa angka terbatas antara "
+            f"0 dan {MAX_RETRIEVAL_DISTANCE:g}"
         )
 
     return tuple(thresholds)
@@ -691,7 +758,8 @@ def run_model(
     """
     Evaluate one embedding model and return its report.
     """
-    retriever, temp_dir = build_retriever(rows, model)
+    model_settings = replace(settings, EMBEDDING_MODEL=model)
+    retriever, temp_dir = build_retriever(rows, model_settings)
 
     try:
         outcomes = [
@@ -701,16 +769,17 @@ def run_model(
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
+    off_topic_threshold = model_settings.RETRIEVAL_MAX_DISTANCE
     report = {
         "model": model,
         "top_k": top_k,
         "summary": summarize(outcomes, top_k),
         "thresholds": threshold_table(outcomes, thresholds),
         "categories": category_table(outcomes, top_k),
-        "off_topic_threshold": settings.RETRIEVAL_MAX_DISTANCE,
+        "off_topic_threshold": off_topic_threshold,
         "off_topic_details": off_topic_details(
             outcomes,
-            settings.RETRIEVAL_MAX_DISTANCE,
+            off_topic_threshold,
         ),
         "miss_details": [
             {
