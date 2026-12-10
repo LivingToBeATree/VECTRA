@@ -46,6 +46,18 @@ cd backend
 python -m pytest
 ```
 
+### Evaluate retrieval quality
+
+```powershell
+cd backend
+python -m evaluation.evaluate_retrieval --top-k 5 --verbose
+```
+
+This scores the retriever against a manually written query set and reports
+recall@k, MRR, and distance-threshold behavior. It uses a temporary collection,
+so it never touches `backend/data/chroma`. See
+[`backend/docs/API.md`](backend/docs/API.md#retrieval-evaluation) for details.
+
 ### Run with Docker
 
 ```powershell

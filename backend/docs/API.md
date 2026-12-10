@@ -115,8 +115,72 @@ python -m ingestion.load_qa --csv data/qa.csv --reset
 ```
 
 The bundled `data/qa.csv` contains Indonesian question/answer pairs. Re-run with
-`--reset` whenever the CSV changes. `--reset` clears the existing collection even
-when the CSV has no usable rows, so stale data is never left behind.
+`--reset` whenever the CSV changes. A header-only CSV is treated as an intentional
+empty input: `--reset` still clears the existing collection so stale data is not
+left behind. A malformed header, or a populated CSV with no complete
+question/answer rows, aborts before clearing so the current collection is kept.
+
+The bundled rows are development seed data, not verified library policy. Replace
+them with reviewed answers before using retrieval results in production.
+
+If you change `EMBEDDING_MODEL`, rebuild the collection after updating the
+setting:
+
+```powershell
+cd backend
+python -m ingestion.load_qa --csv data/qa.csv --reset
+```
+
+The backend records the embedding model in the Chroma collection metadata. It
+refuses to start when the persisted model differs from `EMBEDDING_MODEL`, or
+when a non-empty collection has no recorded model, because vectors from
+different models cannot be compared safely.
+
+## Retrieval Evaluation
+
+`evaluation/evaluate_retrieval.py` measures retrieval quality against
+`evaluation/retrieval_queries.json`, a manually written set of paraphrased,
+multilingual, and off-topic queries. It builds a temporary collection in a
+throwaway directory, so it never reads or modifies `data/chroma`:
+
+```powershell
+cd backend
+python -m evaluation.evaluate_retrieval --top-k 5 --verbose
+```
+
+The report includes recall@k, MRR, the distance distribution of expected
+matches, a distance-threshold sweep, a per-category breakdown, and the
+per-query status of out-of-scope questions at `RETRIEVAL_MAX_DISTANCE`. Use
+`--models` to compare embedding models on the same queries:
+
+```powershell
+python -m evaluation.evaluate_retrieval --models "sentence-transformers/all-MiniLM-L12-v2,sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+```
+
+`--output report.json` writes the raw results. Each entry lists
+`expected_questions` (and optionally `expected_ids`); every expected question
+must exist in `qa.csv`, so a typo fails fast instead of scoring as a miss.
+
+Set `expected_behavior` to `answer` or `refuse`; it is inferred when omitted.
+An `answer` entry must list expected documents. A `refuse` entry describes a
+question outside the library's scope and must not list expected documents. The
+report shows whether the `RETRIEVAL_MAX_DISTANCE` cutoff rejects each `refuse`
+query: a rejected query returns the fixed unsure message without calling the
+language model, while a query that passes the cutoff still relies on the
+model's unsure rule.
+
+Baseline on the bundled seed corpus with the multilingual model at `top-k=5`:
+43 answerable and 5 off-topic queries, recall@1 `0.884`, recall@5 `0.977`,
+MRR `0.930`, mean expected distance `0.116`. At the `0.6` cutoff, 97.7% of
+expected matches are kept and 80% of off-topic queries are blocked; `0.5`
+blocks all off-topic queries while keeping the same 97.7%. On the same queries,
+`all-MiniLM-L12-v2` scores recall@5 `0.860` and MRR `0.742`, and its `0.6`
+cutoff blocks only 20% of off-topic queries, so the multilingual model is the
+better choice for this corpus. These numbers come from synthetic seed data, so
+treat them as a regression baseline rather than a production quality guarantee.
+
+The evaluation is manual: it downloads an embedding model and builds a
+collection, so it is not part of `pytest`.
 
 ## Docker
 
@@ -131,6 +195,13 @@ and set `GEMINI_API_KEY`. The compose file mounts `backend/data/` so the Chroma
 DB persists across restarts, caches downloaded STT/TTS/embedding models in a
 named volume, and installs CPU-only Torch. The first startup downloads those
 models; the `/health` healthcheck allows a five-minute start period for it.
+
+The compose file also starts an `autoheal` sidecar. It watches containers
+labelled `autoheal=true` and restarts the backend if its healthcheck stays
+unhealthy. This covers hung processes that the restart policy cannot detect,
+because restart policies only react to process exit. The sidecar mounts
+`/var/run/docker.sock`, which is root-equivalent access to the Docker daemon;
+keep it pinned and limit it to trusted hosts.
 
 To load QA data inside the container:
 
