@@ -22,6 +22,7 @@ DEFAULT_CORS_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
+MAX_RETRIEVAL_DISTANCE = 2.0
 
 # Read a boolean environment variable and reject values outside the accepted set.
 def _read_bool(name: str, default: bool) -> bool:
@@ -119,9 +120,10 @@ class Settings:
             raise ValueError("GEMINI_API_KEY belum dikonfigurasi.")
         if self.RETRIEVAL_TOP_K < 1:
             raise ValueError("RETRIEVAL_TOP_K harus lebih besar dari nol.")
-        if not 0.0 <= self.RETRIEVAL_MAX_DISTANCE <= 2.0:
+        if not 0.0 <= self.RETRIEVAL_MAX_DISTANCE <= MAX_RETRIEVAL_DISTANCE:
             raise ValueError(
-                "RETRIEVAL_MAX_DISTANCE harus bernilai antara 0 dan 2."
+                "RETRIEVAL_MAX_DISTANCE harus bernilai antara "
+                f"0 dan {MAX_RETRIEVAL_DISTANCE:g}."
             )
         if self.MAX_AUDIO_SIZE <= 0:
             raise ValueError("MAX_AUDIO_SIZE harus lebih besar dari nol.")
