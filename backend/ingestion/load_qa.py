@@ -33,7 +33,9 @@ def read_qa_rows(csv_path: Path) -> list[tuple[str, str]]:
             reader = csv.DictReader(file, strict=True)
 
             if reader.fieldnames is None:
-                return rows
+                raise CSVFormatError(
+                    "Berkas CSV harus memiliki kolom 'question' dan 'answer'."
+                )
 
             missing_columns = [
                 column
@@ -94,8 +96,7 @@ def load_qa(
 
     rows = read_qa_rows(Path(csv_path))
 
-    # Reset before the empty check: an empty CSV with --reset must still clear
-    # the previously loaded collection instead of leaving stale data behind.
+    # Reset before the empty check so a valid header-only CSV clears old data.
     if reset:
         retriever.reset()
 
@@ -155,7 +156,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--reset",
         action="store_true",
-        help="Hapus koleksi yang ada sebelum memuat data.",
+        help=(
+            "Hapus koleksi sebelum memuat; hanya CSV header-only yang "
+            "mengosongkan koleksi. CSV malformed tidak menghapus data."
+        ),
     )
     parser.add_argument(
         "--batch-size",
