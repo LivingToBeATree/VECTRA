@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
 
 from service.schemas import AnswerResponse
+
+logger = logging.getLogger(__name__)
 
 
 def normalize_question(question: str) -> str:

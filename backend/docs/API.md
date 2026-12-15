@@ -365,8 +365,8 @@ configurable through the environment:
 | `ANSWER_CACHE_ENABLED` | `true` | Enable in-memory exact-match cache for `/api/answer` |
 | `ANSWER_CACHE_MAXSIZE` | `128` | Maximum cached answer entries (0 disables caching) |
 | `ANSWER_CACHE_TTL_SECONDS` | `3600` | Cache entry lifetime in seconds (0 disables caching) |
-| `ANSWER_CACHE_MAX_ENTRY_BYTES` | `2000000` | Max size of one cached response (bytes, approx; 0 disables size cap) |
-| `ANSWER_CACHE_MAX_TOTAL_BYTES` | `64000000` | Max total cached response size (bytes, approx; 0 disables total cap) |
+| `ANSWER_CACHE_MAX_ENTRY_BYTES` | `2000000` | Max size of one cached response (bytes, approx; 0 disables cap). Oversized entries are skipped (logged at debug). |
+| `ANSWER_CACHE_MAX_TOTAL_BYTES` | `64000000` | Max total cached response size (bytes, approx; 0 disables cap) |
 | `ANSWER_CACHE_INVALIDATE_TOKEN` | *(empty)* | Shared secret for cache management endpoints (`X-Cache-Invalidate-Token`); required in `production` |
 | `RETRIEVAL_MAX_DISTANCE` | `0.6` | Maximum cosine distance for a retrieved document; weaker matches are discarded and treated as no match |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated list of allowed browser origins |
