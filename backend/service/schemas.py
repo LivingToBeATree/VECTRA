@@ -50,3 +50,11 @@ class AnswerResponse(BaseModel):
     text_answer: str
     duration: float
     audio_base64: str
+    cached: bool = False
+
+
+class CacheInvalidateResponse(BaseModel):
+    """
+    Result of a cache invalidation request.
+    """
+    deleted: bool

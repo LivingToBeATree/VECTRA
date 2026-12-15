@@ -107,9 +107,11 @@ docker compose -f docker/docker-compose.yml run --rm backend python -m ingestion
 ### Endpoints
 
 - `GET /health`
-- `POST /api/stt` — multipart upload, returns `{language, text}`
-- `POST /api/answer` — `{question}` (or legacy `{text}`), returns
-  `{confidence, text_answer, duration, audio_base64}`
+- `POST /api/stt` - multipart upload, returns `{language, text}`
+- `POST /api/answer` - `{question}` (or legacy `{text}`), returns
+  `{confidence, text_answer, duration, audio_base64, cached}`
+- `POST /api/answer/cache/invalidate` - `{question}` (or legacy `{text}`), removes a cached answer (optional `X-Cache-Invalidate-Token`)
+- `POST /api/answer/cache/clear` - clears all cached answers (optional `X-Cache-Invalidate-Token`)
 
 See [`backend/docs/API.md`](backend/docs/API.md) for the full contract and
 configuration table.

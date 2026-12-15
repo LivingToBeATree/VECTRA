@@ -69,7 +69,8 @@ Content-Type: `application/json`
   "confidence": "confident",
   "text_answer": "Ruang podcast berada di Lantai 1.",
   "duration": 1.75,
-  "audio_base64": "BASE64_ENCODED_WAV_AUDIO"
+  "audio_base64": "BASE64_ENCODED_WAV_AUDIO",
+  "cached": false
 }
 ```
 
@@ -79,6 +80,7 @@ Content-Type: `application/json`
 | text_answer | String | Generated answer for display |
 | duration | Number | Audio duration in seconds |
 | audio_base64 | String | Base64-encoded WAV audio (empty string when TTS fails) |
+| cached | Boolean | `true` when the response was served from the in-memory answer cache |
 
 ### Confidence Types
 
@@ -96,14 +98,76 @@ Gemini refuses or returns an invalid structured answer, the API falls back to an
 - The API currently uses `POST` for request-body endpoints. Miro specifies
   `QUERY`; this HTTP method mapping is a provisional implementation decision.
 - Audio is transported as Base64 inside JSON, rather than raw binary.
-- The answer pipeline is retrieval → LLM structured output → TTS.
+- The answer pipeline is retrieval -> LLM structured output -> TTS.
 - Retrieved context is built from `document` plus `metadata["answer"]` when the
   knowledge base stores question/answer pairs.
+- `/api/answer` uses an in-memory exact-match cache keyed by a normalized
+  question (trimmed/casefolded whitespace). A cache hit skips retrieval, Gemini,
+  and TTS and returns `cached: true`.
+- Cache entries are process-local (not shared across workers/instances), bounded
+  by `ANSWER_CACHE_MAXSIZE`, expire after `ANSWER_CACHE_TTL_SECONDS`, and are
+  cleared on restart. Rebuild/reset the knowledge base or invalidate a question
+  when cached answers may be stale. Identical in-flight misses are coalesced so
+  one generation populates the cache for concurrent waiters.
+- TTS-fallback responses (`audio_base64=""`, `duration=0.0`) are not cached so
+  the next request can retry synthesis.
 - CORS is enabled for the origins in `CORS_ORIGINS`.
-- The endpoint is unauthenticated and calls Gemini; keep it on localhost or add
-  auth/rate limiting before exposing it publicly.
+- `/api/answer` is unauthenticated and calls Gemini; keep it on localhost or
+  add auth/rate limiting before exposing it publicly.
+- `/api/answer/cache/invalidate` can require `X-Cache-Invalidate-Token` when
+  `ANSWER_CACHE_INVALIDATE_TOKEN` is configured; still place it behind trusted
+  network/auth controls in production.
 - If TTS synthesis fails, the endpoint returns `text_answer` with
   `audio_base64=""` and `duration=0.0` instead of dropping the answer.
+## 4. Invalidate Answer Cache
+
+**POST** `/api/answer/cache/invalidate`
+
+Removes a cached `/api/answer` response for a specific question (for example,
+when a user dislikes a cached answer and wants a fresh response).
+
+If `ANSWER_CACHE_INVALIDATE_TOKEN` is set, include the same value in the
+`X-Cache-Invalidate-Token` request header.
+
+### Request
+
+Content-Type: `application/json`
+
+```json
+{
+  "question": "Di mana ruang podcast?"
+}
+```
+
+The legacy field `text` is also accepted.
+
+### Response
+
+```json
+{
+  "deleted": true
+}
+```
+
+`deleted` is `false` when no matching cache entry existed.
+
+## 5. Clear Answer Cache
+
+**POST** `/api/answer/cache/clear`
+
+Clears all cached `/api/answer` responses. Use this after rebuilding/resetting
+the knowledge base so stale answers are not served.
+
+If `ANSWER_CACHE_INVALIDATE_TOKEN` is set, include the same value in the
+`X-Cache-Invalidate-Token` request header.
+
+### Response
+
+```json
+{
+  "deleted": true
+}
+```
 
 ## Loading the Knowledge Base
 
@@ -272,6 +336,10 @@ configurable through the environment:
 | `EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Multilingual sentence-transformer embedding model (supports Indonesian) |
 | `CHROMA_PATH` | `data/chroma` | Persistent Chroma database directory, relative to the backend directory unless absolute |
 | `RETRIEVAL_TOP_K` | `5` | Maximum documents retrieved per query |
+| `ANSWER_CACHE_ENABLED` | `true` | Enable in-memory exact-match cache for `/api/answer` |
+| `ANSWER_CACHE_MAXSIZE` | `128` | Maximum cached answer entries (0 disables caching) |
+| `ANSWER_CACHE_TTL_SECONDS` | `3600` | Cache entry lifetime in seconds (0 disables caching) |
+| `ANSWER_CACHE_INVALIDATE_TOKEN` | *(empty)* | Optional shared secret required via `X-Cache-Invalidate-Token` for cache invalidation |
 | `RETRIEVAL_MAX_DISTANCE` | `0.6` | Maximum cosine distance for a retrieved document; weaker matches are discarded and treated as no match |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated list of allowed browser origins |
 | `MAX_AUDIO_SIZE` | `10485760` | Maximum upload size in bytes (10 MB) |
