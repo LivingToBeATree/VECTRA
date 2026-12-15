@@ -716,6 +716,17 @@ def test_answer_cache_invalidate_requires_token_when_configured():
                 json={"question": "Where is the podcast room?"},
                 headers={"X-Cache-Invalidate-Token": "secret"},
             )
+
+        # Non-ASCII header values can't be sent via httpx/TestClient, but the
+        # server-side check must not 500 if such a value is received.
+        import pytest as _pytest
+        from fastapi import HTTPException
+
+        from service.routes import _require_cache_invalidate_token
+
+        with _pytest.raises(HTTPException) as exc:
+            _require_cache_invalidate_token("s\u00e9cret")
+        assert exc.value.status_code == 401
     finally:
         settings.__dict__["ANSWER_CACHE_INVALIDATE_TOKEN"] = original
 

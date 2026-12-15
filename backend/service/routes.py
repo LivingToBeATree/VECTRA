@@ -22,8 +22,8 @@ from service.messages import UNSURE_NO_DOCUMENTS
 from service.schemas import (
     AnswerRequest,
     AnswerResponse,
-    Reference,
     CacheInvalidateResponse,
+    Reference,
     STTResponse,
 )
 from service.stt import AudioValidationError
@@ -158,20 +158,20 @@ async def generate_answer(
     tts = request.app.state.tts_service
     answer_cache = getattr(request.app.state, "answer_cache", None)
 
-    owner = True
+    owner_token = object()  # sentinel: this request owns no inflight slot
     if answer_cache is not None:
-        cached, owner = answer_cache.begin(payload.question)
+        cached, owner_token = answer_cache.begin(payload.question)
         if cached is not None:
             return cached.model_copy(update={"cached": True})
-        if not owner:
-            waited = await run_in_threadpool(answer_cache.wait, payload.question)
+        if owner_token is None:
+            waited = await answer_cache.wait(payload.question)
             if waited is not None:
                 return waited.model_copy(update={"cached": True})
-            cached, owner = answer_cache.begin(payload.question)
+            cached, owner_token = answer_cache.begin(payload.question)
             if cached is not None:
                 return cached.model_copy(update={"cached": True})
-            if not owner:
-                owner = True  # fail open: generate rather than block indefinitely
+            # Fail open: generate without claiming the inflight slot so we do
+            # not release (or block) the real owner's slot.
 
     try:
         try:
@@ -235,12 +235,12 @@ async def generate_answer(
         )
 
         if answer_cache is not None:
-            answer_cache.set(payload.question, response)
+            answer_cache.set(payload.question, response, owner_token=owner_token)
 
         return response
     finally:
-        if answer_cache is not None and owner:
-            answer_cache.finish(payload.question)
+        if answer_cache is not None and owner_token is not None:
+            answer_cache.finish(payload.question, owner_token=owner_token)
 
 
 def _require_cache_invalidate_token(
@@ -251,9 +251,31 @@ def _require_cache_invalidate_token(
     """
     expected = settings.ANSWER_CACHE_INVALIDATE_TOKEN
     if not expected:
+        if settings.ENVIRONMENT.strip().lower() in {"production", "prod"}:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Endpoint cache management dinonaktifkan di production. "
+                    "Set ANSWER_CACHE_INVALIDATE_TOKEN."
+                ),
+            )
         return
 
-    if provided is None or not secrets.compare_digest(provided, expected):
+    if provided is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Token invalidasi cache tidak valid.",
+        )
+
+    try:
+        matches = secrets.compare_digest(
+            provided.encode("utf-8"),
+            expected.encode("utf-8"),
+        )
+    except UnicodeEncodeError:
+        matches = False
+
+    if not matches:
         raise HTTPException(
             status_code=401,
             detail="Token invalidasi cache tidak valid.",

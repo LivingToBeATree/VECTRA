@@ -47,6 +47,8 @@ async def lifespan(app: FastAPI):
         answer_cache = AnswerCache(
             maxsize=settings.ANSWER_CACHE_MAXSIZE,
             ttl_seconds=settings.ANSWER_CACHE_TTL_SECONDS,
+            max_entry_bytes=settings.ANSWER_CACHE_MAX_ENTRY_BYTES,
+            max_total_bytes=settings.ANSWER_CACHE_MAX_TOTAL_BYTES,
         )
         if not settings.ANSWER_CACHE_ENABLED:
             answer_cache.clear()
